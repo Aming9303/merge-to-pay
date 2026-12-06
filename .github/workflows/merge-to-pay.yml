@@ -1,0 +1,31 @@
+name: Notify Merge-to-Pay
+
+on:
+  pull_request:
+    types: [closed]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Notify agent
+        env:
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          payload=$(jq -cn --arg repo "$REPOSITORY" --arg number "$PR_NUMBER" '{pr: ($repo + "#" + $number)}')
+          response=$(curl --fail-with-body --silent --show-error --connect-timeout 10 --max-time 120 \
+            --header 'Content-Type: application/json' --header 'Accept: application/json' \
+            --data "$payload" https://agent-production-8f9c2448.up.railway.app/api/agent)
+          printf '%s' "$response" | jq -er '
+            if (.decision | type) != "string" or (.reason | type) != "string"
+            then error("agent response requires decision and reason strings")
+            else "Merge-to-Pay result: " + ({decision, reason} | tojson)
+            end'
+          printf '%s' "$response" | jq -e '.decision != "ERROR"' >/dev/null
